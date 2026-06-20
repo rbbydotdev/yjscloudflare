@@ -1,0 +1,23 @@
+tests/heartbeat-resync.sh
+  s_2d8ffe32acf273::t_035a67a9a2af17 1-47,55-57,66,71-73,75-78
+  s_2d8ffe32acf273::t_5a7cd04b9bd109 48-54,58-65,67-70,74
+src/sync/createSync.ts
+  s_2d8ffe32acf273::t_b3489426362c9a 217-241,245-246
+  s_2d8ffe32acf273::t_f8e1bee31a83b2 242-244
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.9",
+  "base_commit_sha": "b690b07de36b92797570aa70acb0409290df2711",
+  "prompts": {},
+  "sessions": {
+    "s_2d8ffe32acf273": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "13ae9342-f298-4ed1-bdcb-a5a3d2c293c3",
+        "model": "claude-opus-4-8"
+      },
+      "human_author": "robby <robby.polana+github@gmail.com>"
+    }
+  }
+}
