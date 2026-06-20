@@ -22,7 +22,10 @@
     "react": "^19.2.6",
     "react-dom": "^19.2.6",
     "tailwindcss": "^4.3.1",
+    "y-indexeddb": "^9.0.12",
     "y-partyserver": "^2.2.0",
+    "y-protocols": "^1.0.7",
+    "y-webrtc": "^10.3.0",
     "yjs": "^13.6.31"
   },
   "devDependencies": {
@@ -39,6 +42,7 @@
     "typescript": "~6.0.2",
     "typescript-eslint": "^8.59.2",
     "vite": "^8.0.12",
+    "vite-plugin-node-polyfills": "^0.28.0",
     "wrangler": "^4.103.0"
   }
 }

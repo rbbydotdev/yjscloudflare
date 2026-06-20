@@ -1,44 +1,43 @@
 import { useEffect, useMemo, useState } from "react";
-import useYProvider from "y-partyserver/react";
 import { Editor } from "./Editor";
 import { getUser, initials, type User } from "./lib/identity";
 import { getDocId, shareUrl } from "./lib/doc";
+import {
+  createSync,
+  SYNC_MODES,
+  syncModeFromUrl,
+  type Status,
+  type SyncMode,
+  type SyncSession,
+} from "./sync/createSync";
 
-type Status = "connecting" | "connected" | "disconnected";
 interface Peer {
   clientId: number;
   name: string;
   color: string;
 }
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-type AnyProvider = any;
+// Create the chosen sync backend once; tear it down on unmount.
+function useSync(mode: SyncMode, docId: string, user: User): SyncSession {
+  const [session] = useState(() => createSync(mode, docId, user));
+  useEffect(() => () => session.destroy(), [session]);
+  return session;
+}
 
-// Subscribe to the provider's connection lifecycle (external system → Effect).
-function useConnection(provider: AnyProvider): { status: Status; synced: boolean } {
-  const [status, setStatus] = useState<Status>("connecting");
-  const [synced, setSynced] = useState(false);
+function useStatus(session: SyncSession): Status {
+  const [status, setStatus] = useState<Status>(session.status);
   useEffect(() => {
-    const onStatus = (e: { status?: string }) => {
-      if (e?.status) setStatus(e.status as Status);
-    };
-    const onSync = (s: boolean) => setSynced(!!s);
-    provider.on?.("status", onStatus);
-    provider.on?.("sync", onSync);
-    if (provider.synced) setSynced(true);
-    return () => {
-      provider.off?.("status", onStatus);
-      provider.off?.("sync", onSync);
-    };
-  }, [provider]);
-  return { status, synced };
+    setStatus(session.status);
+    return session.onStatus(setStatus);
+  }, [session]);
+  return status;
 }
 
 // Live presence from Yjs awareness (CollaborationCaret publishes state.user).
-function usePeers(provider: AnyProvider): Peer[] {
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+function usePeers(awareness: any): Peer[] {
   const [peers, setPeers] = useState<Peer[]>([]);
   useEffect(() => {
-    const awareness = provider.awareness;
     if (!awareness) return;
     const update = () => {
       const out: Peer[] = [];
@@ -52,8 +51,15 @@ function usePeers(provider: AnyProvider): Peer[] {
     awareness.on("change", update);
     update();
     return () => awareness.off("change", update);
-  }, [provider]);
+  }, [awareness]);
   return peers;
+}
+
+function switchMode(m: SyncMode) {
+  const url = new URL(location.href);
+  if (m === "cloudflare") url.searchParams.delete("sync");
+  else url.searchParams.set("sync", m);
+  location.href = url.toString(); // reload to re-create the backend
 }
 
 function Avatar({ name, color, ring }: { name: string; color: string; ring?: boolean }) {
@@ -74,9 +80,10 @@ function Avatar({ name, color, ring }: { name: string; color: string; ring?: boo
 export default function App() {
   const user = useMemo<User>(() => getUser(), []);
   const docId = useMemo(() => getDocId(), []);
-  const provider = useYProvider({ room: docId, party: "document" });
-  const { status, synced } = useConnection(provider);
-  const peers = usePeers(provider);
+  const mode = useMemo(() => syncModeFromUrl(), []);
+  const session = useSync(mode, docId, user);
+  const status = useStatus(session);
+  const peers = usePeers(session.awareness);
   const [copied, setCopied] = useState(false);
 
   const onShare = async () => {
@@ -90,11 +97,13 @@ export default function App() {
   };
 
   const live =
-    status === "connected" && synced
+    status === "connected"
       ? { dot: "bg-emerald-500", label: "live" }
-      : status === "connected"
-        ? { dot: "bg-amber-500", label: "syncing" }
+      : status === "connecting"
+        ? { dot: "bg-amber-500", label: mode === "cloudflare" ? "connecting" : "waiting for peer" }
         : { dot: "bg-stone-400", label: "offline" };
+
+  const modeMeta = SYNC_MODES.find((m) => m.id === mode)!;
 
   return (
     <div className="flex min-h-screen flex-col bg-stone-50 text-stone-800">
@@ -111,6 +120,20 @@ export default function App() {
           </div>
 
           <div className="ml-auto flex items-center gap-4">
+            {/* sync backend selector */}
+            <select
+              value={mode}
+              onChange={(e) => switchMode(e.target.value as SyncMode)}
+              title={modeMeta.hint}
+              className="rounded-md border border-stone-200 bg-white px-2 py-1 text-xs text-stone-600 outline-none hover:border-stone-300"
+            >
+              {SYNC_MODES.map((m) => (
+                <option key={m.id} value={m.id}>
+                  {m.label}
+                </option>
+              ))}
+            </select>
+
             <div className="flex items-center -space-x-2">
               {peers.slice(0, 5).map((p) => (
                 <Avatar key={p.clientId} name={p.name} color={p.color} />
@@ -135,11 +158,11 @@ export default function App() {
 
       <main className="mx-auto w-full max-w-3xl flex-1 px-5 py-10">
         <div className="rounded-2xl bg-white px-8 py-10 shadow-sm ring-1 ring-stone-200 sm:px-12 sm:py-14">
-          <Editor provider={provider} user={user} docId={docId} />
+          <Editor provider={session} user={user} docId={docId} />
         </div>
         <p className="mt-4 text-center text-xs text-stone-400">
-          Edits sync through an always-on Cloudflare peer — open this link in another tab
-          or device to collaborate. Offline edits converge on reconnect.
+          Syncing via <span className="font-medium text-stone-500">{modeMeta.label}</span> — {modeMeta.hint}.
+          Open this link in another tab or device to collaborate.
         </p>
       </main>
     </div>

@@ -10,8 +10,14 @@
     "not_found_handling": "single-page-application"
   },
   "durable_objects": {
-    "bindings": [{ "name": "Document", "class_name": "Document" }]
+    "bindings": [
+      { "name": "Document", "class_name": "Document" },
+      { "name": "Signaling", "class_name": "Signaling" }
+    ]
   },
-  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Document"] }],
+  "migrations": [
+    { "tag": "v1", "new_sqlite_classes": ["Document"] },
+    { "tag": "v2", "new_sqlite_classes": ["Signaling"] }
+  ],
   "observability": { "enabled": true }
 }
