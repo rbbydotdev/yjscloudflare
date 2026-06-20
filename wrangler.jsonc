@@ -19,5 +19,15 @@
     { "tag": "v1", "new_sqlite_classes": ["Document"] },
     { "tag": "v2", "new_sqlite_classes": ["Signaling"] }
   ],
+  // Sync policy, served at /config and read by the client on boot. Change these
+  // (or override via `wrangler secret` / the dashboard) to retune the backend
+  // without a front-end rebuild. ICE_SERVERS (JSON) / PUBLIC_SIGNALING are
+  // optional — omit to use built-in STUN + public-signaling defaults.
+  "vars": {
+    "DEFAULT_SYNC": "cloudflare",
+    "ALLOWED_MODES": "cloudflare,p2p-selfhost,p2p-public",
+    "AUTO_FALLBACK": "true",
+    "FALLBACK_TIMEOUT_MS": "8000"
+  },
   "observability": { "enabled": true }
 }

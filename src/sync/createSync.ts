@@ -1,105 +1,196 @@
 import * as Y from "yjs";
-import type { Awareness } from "y-protocols/awareness";
+import { Awareness } from "y-protocols/awareness";
 import YProvider from "y-partyserver/provider";
 import { WebrtcProvider } from "y-webrtc";
 import { IndexeddbPersistence } from "y-indexeddb";
 import type { User } from "../lib/identity";
 
 // A swappable sync backend. The editor only ever touches { doc, awareness }, so
-// the transport underneath is interchangeable: Cloudflare WebSocket relay, or
-// WebRTC peer-to-peer (public or self-hosted signaling).
+// the transport underneath is interchangeable: a Cloudflare WebSocket relay, or
+// WebRTC peer-to-peer (public or self-hosted signaling) — with an automatic
+// fallback to the relay when a direct P2P link can't be formed.
 export type SyncMode = "cloudflare" | "p2p-public" | "p2p-selfhost";
 export type Status = "connecting" | "connected" | "offline";
+
+// Operator-tunable policy, served by the Worker's /config endpoint so it can be
+// changed from the backend (env vars) WITHOUT rebuilding the front end. The
+// front end still overrides the mode per-session via ?sync= / the dropdown.
+export interface SyncConfig {
+  defaultMode: SyncMode;
+  allowedModes: SyncMode[];
+  // When a P2P mode can't reach a peer within fallbackTimeoutMs, attach the
+  // Cloudflare relay on the same doc so sync still works (strict/symmetric NATs).
+  autoFallback: boolean;
+  fallbackTimeoutMs: number;
+  // ICE servers for NAT traversal. STUN (free, Google's) lets peers find each
+  // other for a DIRECT link. Add TURN creds here for a WebRTC-level relay before
+  // the Cloudflare fallback kicks in (no free public TURN exists).
+  iceServers: RTCIceServer[];
+  publicSignaling: string[];
+}
+
+export interface SyncState {
+  status: Status;
+  usingFallback: boolean; // P2P couldn't connect → routing through the relay
+}
 
 export interface SyncSession {
   mode: SyncMode;
   doc: Y.Doc;
   awareness: Awareness;
-  status: Status;
-  onStatus(cb: (s: Status) => void): () => void;
+  state: SyncState;
+  subscribe(cb: () => void): () => void;
   destroy(): void;
 }
 
-// Public Yjs signaling servers (handshake only — no document data). Convenient,
-// but frequently flaky/down, so P2P can fail to connect through them.
-const PUBLIC_SIGNALING = ["wss://signaling.yjs.dev", "wss://y-webrtc-eu.fly.dev"];
+export const DEFAULT_CONFIG: SyncConfig = {
+  defaultMode: "cloudflare",
+  allowedModes: ["cloudflare", "p2p-selfhost", "p2p-public"],
+  autoFallback: true,
+  fallbackTimeoutMs: 8000,
+  iceServers: [{ urls: ["stun:stun.l.google.com:19302", "stun:stun1.l.google.com:19302"] }],
+  publicSignaling: ["wss://signaling.yjs.dev", "wss://y-webrtc-eu.fly.dev"],
+};
 
-// ICE servers for NAT traversal.
-//   STUN  — free (Google's public STUN below). Only helps a peer discover its
-//           own public address; it never relays your data.
-//   TURN  — relays media/data as a fallback when a direct P2P link can't form
-//           (strict/symmetric NATs). It's bandwidth-heavy, so there is NO free
-//           public TURN (Google provides STUN only). Drop your own TURN creds in
-//           below when you need guaranteed connectivity (e.g. Cloudflare
-//           Realtime, Twilio, Metered, Xirsys).
-const ICE_SERVERS: RTCIceServer[] = [
-  { urls: ["stun:stun.l.google.com:19302", "stun:stun1.l.google.com:19302"] },
-  // { urls: "turn:YOUR_TURN_HOST:3478", username: "USER", credential: "PASS" },
-];
+const MODES: SyncMode[] = ["cloudflare", "p2p-public", "p2p-selfhost"];
+const isMode = (m: unknown): m is SyncMode => MODES.includes(m as SyncMode);
 
-export function createSync(mode: SyncMode, docId: string, _user: User): SyncSession {
+// Fetch operator config from the Worker; fall back to built-in defaults offline.
+export async function loadConfig(): Promise<SyncConfig> {
+  try {
+    const res = await fetch("/config");
+    if (!res.ok) throw new Error(String(res.status));
+    const c = (await res.json()) as Partial<SyncConfig>;
+    const allowed = (c.allowedModes ?? DEFAULT_CONFIG.allowedModes).filter(isMode);
+    return {
+      ...DEFAULT_CONFIG,
+      ...c,
+      allowedModes: allowed.length ? allowed : DEFAULT_CONFIG.allowedModes,
+      defaultMode: isMode(c.defaultMode) ? c.defaultMode : DEFAULT_CONFIG.defaultMode,
+    };
+  } catch {
+    return DEFAULT_CONFIG;
+  }
+}
+
+// Resolve the mode for this session: ?sync= wins (front-end switch), else the
+// backend default — but always constrained to the operator's allowed set.
+export function pickMode(config: SyncConfig): SyncMode {
+  const urlMode = new URL(location.href).searchParams.get("sync");
+  const wanted = isMode(urlMode) ? urlMode : config.defaultMode;
+  if (config.allowedModes.includes(wanted)) return wanted;
+  return config.allowedModes[0] ?? "cloudflare";
+}
+
+export function createSync(
+  mode: SyncMode,
+  docId: string,
+  _user: User,
+  config: SyncConfig,
+): SyncSession {
   const doc = new Y.Doc();
-  const statusSubs = new Set<(s: Status) => void>();
+  // One awareness shared by every transport, so presence/cursors survive a
+  // fallback (P2P → relay) without flicker.
+  const awareness = new Awareness(doc);
+  const subs = new Set<() => void>();
+  const state: SyncState = { status: "connecting", usingFallback: false };
+  const cleanups: Array<() => void> = [];
 
-  const session: SyncSession = {
-    mode,
-    doc,
-    awareness: undefined as unknown as Awareness, // assigned just below
-    status: "connecting",
-    onStatus(cb) {
-      statusSubs.add(cb);
-      return () => statusSubs.delete(cb);
-    },
-    destroy() {},
+  const emit = () => subs.forEach((f) => f());
+  const set = (patch: Partial<SyncState>) => {
+    let changed = false;
+    if (patch.status !== undefined && patch.status !== state.status) {
+      state.status = patch.status;
+      changed = true;
+    }
+    if (patch.usingFallback !== undefined && patch.usingFallback !== state.usingFallback) {
+      state.usingFallback = patch.usingFallback;
+      changed = true;
+    }
+    if (changed) emit();
   };
-  const setStatus = (s: Status) => {
-    if (session.status === s) return;
-    session.status = s;
-    statusSubs.forEach((f) => f(s));
+
+  // The Cloudflare relay — used directly in cloudflare mode, or attached as the
+  // P2P fallback. Shares this session's doc + awareness.
+  const startRelay = () => {
+    const p = new YProvider(window.location.host, docId, doc, { party: "document", awareness });
+    p.on("status", (e: { status?: string }) =>
+      set({
+        status:
+          e?.status === "connected" ? "connected" : e?.status === "connecting" ? "connecting" : "offline",
+      }),
+    );
+    p.on("sync", (synced: boolean) => {
+      if (synced) set({ status: "connected" });
+    });
+    cleanups.push(() => p.destroy());
   };
 
   if (mode === "cloudflare") {
-    // y-partyserver WebSocket provider → /parties/document/:room Durable Object.
-    const provider = new YProvider(window.location.host, docId, doc, { party: "document" });
-    session.awareness = provider.awareness;
-    provider.on("status", (e: { status?: string }) => {
-      setStatus(
-        e?.status === "connected" ? "connected" : e?.status === "connecting" ? "connecting" : "offline",
-      );
-    });
-    provider.on("sync", (synced: boolean) => {
-      if (synced) setStatus("connected");
-    });
-    session.destroy = () => {
-      statusSubs.clear();
-      provider.destroy();
-      doc.destroy();
-    };
+    startRelay();
   } else {
     // WebRTC peer-to-peer. Document data flows browser-to-browser; only the
     // handshake goes through signaling. y-indexeddb gives local durability since
     // there's no always-on peer.
-    const signaling = mode === "p2p-public" ? PUBLIC_SIGNALING : [selfHostSignaling()];
-    const provider = new WebrtcProvider(docId, doc, {
+    const signaling = mode === "p2p-public" ? config.publicSignaling : [selfHostSignaling()];
+    const rtc = new WebrtcProvider(docId, doc, {
       signaling,
-      peerOpts: { config: { iceServers: ICE_SERVERS } },
+      awareness,
+      peerOpts: { config: { iceServers: config.iceServers } },
     });
-    session.awareness = provider.awareness;
     const idb = new IndexeddbPersistence(docId, doc);
-    provider.on("peers", (e: { webrtcPeers?: unknown[]; bcPeers?: unknown[] }) => {
-      const n = (e?.webrtcPeers?.length ?? 0) + (e?.bcPeers?.length ?? 0);
-      setStatus(n > 0 ? "connected" : "connecting");
+    cleanups.push(() => rtc.destroy());
+    cleanups.push(() => void idb.destroy());
+
+    let webrtcPeers = 0;
+    let fallbackTimer: ReturnType<typeof setTimeout> | undefined;
+    let relayStarted = false;
+
+    rtc.on("peers", (e: { webrtcPeers?: unknown[] }) => {
+      webrtcPeers = e?.webrtcPeers?.length ?? 0;
+      if (webrtcPeers > 0) {
+        if (fallbackTimer) clearTimeout(fallbackTimer);
+        set({ status: "connected" });
+      } else if (!relayStarted) {
+        set({ status: "connecting" });
+      }
     });
-    provider.on("synced", () => setStatus("connected"));
-    session.destroy = () => {
-      statusSubs.clear();
-      provider.destroy();
-      void idb.destroy();
-      doc.destroy();
-    };
+
+    // Auto-fallback: if no real peer arrives in time, light up the relay so the
+    // session syncs anyway. We keep WebRTC running too — if a peer shows up
+    // later, data still takes the direct path.
+    if (config.autoFallback) {
+      fallbackTimer = setTimeout(() => {
+        if (webrtcPeers === 0 && !relayStarted) {
+          relayStarted = true;
+          set({ usingFallback: true });
+          startRelay();
+        }
+      }, config.fallbackTimeoutMs);
+      cleanups.push(() => fallbackTimer && clearTimeout(fallbackTimer));
+    }
   }
 
-  return session;
+  return {
+    mode,
+    doc,
+    awareness,
+    state,
+    subscribe(cb) {
+      subs.add(cb);
+      return () => subs.delete(cb);
+    },
+    destroy() {
+      subs.clear();
+      for (const c of cleanups)
+        try {
+          c();
+        } catch {
+          /* already torn down */
+        }
+      doc.destroy();
+    },
+  };
 }
 
 function selfHostSignaling(): string {
@@ -109,11 +200,6 @@ function selfHostSignaling(): string {
 
 export const SYNC_MODES: { id: SyncMode; label: string; hint: string }[] = [
   { id: "cloudflare", label: "Cloudflare", hint: "Durable Object relay — always-on, durable" },
-  { id: "p2p-public", label: "WebRTC · public", hint: "Peer-to-peer via public Yjs signaling" },
   { id: "p2p-selfhost", label: "WebRTC · self-host", hint: "Peer-to-peer via our /signal endpoint" },
+  { id: "p2p-public", label: "WebRTC · public", hint: "Peer-to-peer via public Yjs signaling" },
 ];
-
-export function syncModeFromUrl(): SyncMode {
-  const m = new URL(location.href).searchParams.get("sync");
-  return m === "p2p-public" || m === "p2p-selfhost" ? m : "cloudflare";
-}

@@ -86,9 +86,47 @@ export class Signaling extends DurableObject<Env> {
   }
 }
 
+// Operator-tunable sync policy, sourced from env vars (wrangler `vars`, or
+// secrets / dashboard overrides) so the backend can change defaults, restrict
+// modes, and supply STUN/TURN WITHOUT a front-end rebuild. The client fetches
+// this on boot; unset vars fall back to sane built-ins.
+// ICE_SERVERS (JSON) and PUBLIC_SIGNALING aren't declared in `vars` — they're
+// optional backend overrides (e.g. drop in TURN creds without touching code).
+type SyncEnv = Env & { ICE_SERVERS?: string; PUBLIC_SIGNALING?: string };
+
+function syncConfig(env: SyncEnv): Record<string, unknown> {
+  const csv = (v: string | undefined, fallback: string[]) =>
+    v ? v.split(",").map((s) => s.trim()).filter(Boolean) : fallback;
+  let iceServers: unknown = [
+    { urls: ["stun:stun.l.google.com:19302", "stun:stun1.l.google.com:19302"] },
+  ];
+  if (env.ICE_SERVERS) {
+    try {
+      iceServers = JSON.parse(env.ICE_SERVERS);
+    } catch {
+      /* keep STUN default */
+    }
+  }
+  return {
+    defaultMode: env.DEFAULT_SYNC ?? "cloudflare",
+    allowedModes: csv(env.ALLOWED_MODES, ["cloudflare", "p2p-selfhost", "p2p-public"]),
+    autoFallback: String(env.AUTO_FALLBACK) !== "false",
+    fallbackTimeoutMs: Number(env.FALLBACK_TIMEOUT_MS ?? "8000"),
+    iceServers,
+    publicSignaling: csv(env.PUBLIC_SIGNALING, [
+      "wss://signaling.yjs.dev",
+      "wss://y-webrtc-eu.fly.dev",
+    ]),
+  };
+}
+
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
+    // backend-driven sync policy (read by the client on boot)
+    if (url.pathname === "/config") {
+      return Response.json(syncConfig(env));
+    }
     // self-hosted WebRTC signaling (one global broker holds all rooms/topics)
     if (url.pathname === "/signal") {
       return env.Signaling.getByName("global").fetch(request);

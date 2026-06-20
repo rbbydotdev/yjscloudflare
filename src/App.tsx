@@ -1,12 +1,13 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { Editor } from "./Editor";
 import { getUser, initials, type User } from "./lib/identity";
 import { getDocId, shareUrl } from "./lib/doc";
 import {
   createSync,
+  loadConfig,
+  pickMode,
   SYNC_MODES,
-  syncModeFromUrl,
-  type Status,
+  type SyncConfig,
   type SyncMode,
   type SyncSession,
 } from "./sync/createSync";
@@ -18,19 +19,15 @@ interface Peer {
 }
 
 // Create the chosen sync backend once; tear it down on unmount.
-function useSync(mode: SyncMode, docId: string, user: User): SyncSession {
-  const [session] = useState(() => createSync(mode, docId, user));
+function useSync(mode: SyncMode, docId: string, user: User, config: SyncConfig): SyncSession {
+  const [session] = useState(() => createSync(mode, docId, user, config));
   useEffect(() => () => session.destroy(), [session]);
   return session;
 }
 
-function useStatus(session: SyncSession): Status {
-  const [status, setStatus] = useState<Status>(session.status);
-  useEffect(() => {
-    setStatus(session.status);
-    return session.onStatus(setStatus);
-  }, [session]);
-  return status;
+// Subscribe to the session's reactive state (status + fallback).
+function useSyncState(session: SyncSession) {
+  return useSyncExternalStore(session.subscribe, () => session.state);
 }
 
 // Live presence from Yjs awareness (CollaborationCaret publishes state.user).
@@ -78,11 +75,32 @@ function Avatar({ name, color, ring }: { name: string; color: string; ring?: boo
 }
 
 export default function App() {
+  // Backend policy first (default/allowed modes, fallback, ICE) — then mount.
+  const [config, setConfig] = useState<SyncConfig | null>(null);
+  useEffect(() => {
+    let live = true;
+    loadConfig().then((c) => live && setConfig(c));
+    return () => {
+      live = false;
+    };
+  }, []);
+
+  if (!config) {
+    return (
+      <div className="grid min-h-screen place-items-center bg-stone-50 text-sm text-stone-400">
+        loading…
+      </div>
+    );
+  }
+  return <Workspace config={config} />;
+}
+
+function Workspace({ config }: { config: SyncConfig }) {
   const user = useMemo<User>(() => getUser(), []);
   const docId = useMemo(() => getDocId(), []);
-  const mode = useMemo(() => syncModeFromUrl(), []);
-  const session = useSync(mode, docId, user);
-  const status = useStatus(session);
+  const mode = useMemo(() => pickMode(config), [config]);
+  const session = useSync(mode, docId, user, config);
+  const { status, usingFallback } = useSyncState(session);
   const peers = usePeers(session.awareness);
   const [copied, setCopied] = useState(false);
 
@@ -98,12 +116,17 @@ export default function App() {
 
   const live =
     status === "connected"
-      ? { dot: "bg-emerald-500", label: "live" }
+      ? usingFallback
+        ? { dot: "bg-sky-500", label: "live · relay" }
+        : { dot: "bg-emerald-500", label: "live" }
       : status === "connecting"
-        ? { dot: "bg-amber-500", label: mode === "cloudflare" ? "connecting" : "waiting for peer" }
+        ? usingFallback
+          ? { dot: "bg-amber-500", label: "connecting · relay" }
+          : { dot: "bg-amber-500", label: mode === "cloudflare" ? "connecting" : "waiting for peer" }
         : { dot: "bg-stone-400", label: "offline" };
 
   const modeMeta = SYNC_MODES.find((m) => m.id === mode)!;
+  const options = SYNC_MODES.filter((m) => config.allowedModes.includes(m.id));
 
   return (
     <div className="flex min-h-screen flex-col bg-stone-50 text-stone-800">
@@ -120,19 +143,21 @@ export default function App() {
           </div>
 
           <div className="ml-auto flex items-center gap-4">
-            {/* sync backend selector */}
-            <select
-              value={mode}
-              onChange={(e) => switchMode(e.target.value as SyncMode)}
-              title={modeMeta.hint}
-              className="rounded-md border border-stone-200 bg-white px-2 py-1 text-xs text-stone-600 outline-none hover:border-stone-300"
-            >
-              {SYNC_MODES.map((m) => (
-                <option key={m.id} value={m.id}>
-                  {m.label}
-                </option>
-              ))}
-            </select>
+            {/* sync backend selector (only the backend-allowed modes) */}
+            {options.length > 1 && (
+              <select
+                value={mode}
+                onChange={(e) => switchMode(e.target.value as SyncMode)}
+                title={modeMeta.hint}
+                className="rounded-md border border-stone-200 bg-white px-2 py-1 text-xs text-stone-600 outline-none hover:border-stone-300"
+              >
+                {options.map((m) => (
+                  <option key={m.id} value={m.id}>
+                    {m.label}
+                  </option>
+                ))}
+              </select>
+            )}
 
             <div className="flex items-center -space-x-2">
               {peers.slice(0, 5).map((p) => (
@@ -161,8 +186,9 @@ export default function App() {
           <Editor provider={session} user={user} docId={docId} />
         </div>
         <p className="mt-4 text-center text-xs text-stone-400">
-          Syncing via <span className="font-medium text-stone-500">{modeMeta.label}</span> — {modeMeta.hint}.
-          Open this link in another tab or device to collaborate.
+          Syncing via <span className="font-medium text-stone-500">{modeMeta.label}</span>
+          {usingFallback && " (relay fallback — no direct peer link)"} — {modeMeta.hint}. Open
+          this link in another tab or device to collaborate.
         </p>
       </main>
     </div>
