@@ -39,6 +39,8 @@ export interface SyncSession {
   doc: Y.Doc;
   awareness: Awareness;
   state: SyncState;
+  rtc: WebrtcProvider | null; // the P2P provider (null in cloudflare mode)
+  resync(): void; // force a fresh handshake (flush stale peer conns, re-sync)
   subscribe(cb: () => void): () => void;
   destroy(): void;
 }
@@ -95,6 +97,8 @@ export function createSync(
   const subs = new Set<() => void>();
   const state: SyncState = { status: "connecting", usingFallback: false };
   const cleanups: Array<() => void> = [];
+  let rtc: WebrtcProvider | null = null;
+  let resync: () => void = () => {};
 
   const emit = () => subs.forEach((f) => f());
   const set = (patch: Partial<SyncState>) => {
@@ -133,20 +137,21 @@ export function createSync(
     // handshake goes through signaling. y-indexeddb gives local durability since
     // there's no always-on peer.
     const signaling = mode === "p2p-public" ? config.publicSignaling : [selfHostSignaling()];
-    const rtc = new WebrtcProvider(docId, doc, {
+    const provider = new WebrtcProvider(docId, doc, {
       signaling,
       awareness,
       peerOpts: { config: { iceServers: config.iceServers } },
     });
+    rtc = provider;
     const idb = new IndexeddbPersistence(docId, doc);
-    cleanups.push(() => rtc.destroy());
+    cleanups.push(() => provider.destroy());
     cleanups.push(() => void idb.destroy());
 
     let webrtcPeers = 0;
     let fallbackTimer: ReturnType<typeof setTimeout> | undefined;
     let relayStarted = false;
 
-    rtc.on("peers", (e: { webrtcPeers?: unknown[] }) => {
+    provider.on("peers", (e: { webrtcPeers?: unknown[] }) => {
       webrtcPeers = e?.webrtcPeers?.length ?? 0;
       if (webrtcPeers > 0) {
         if (fallbackTimer) clearTimeout(fallbackTimer);
@@ -169,13 +174,55 @@ export function createSync(
       }, config.fallbackTimeoutMs);
       cleanups.push(() => fallbackTimer && clearTimeout(fallbackTimer));
     }
+
+    // Robust resync. y-webrtc doesn't reliably notice a dropped link: a network
+    // blip rarely fires a clean 'close', so a stale peer conn lingers looking
+    // "connected" while edits silently fail to cross — and never resync until a
+    // full teardown (why a manual refresh was the only cure). Force a fresh
+    // handshake whenever connectivity or focus returns: disconnect() flushes the
+    // stale conns + signaling, connect() re-announces, and the new peer
+    // connection re-runs syncStep1 so offline edits converge. Debounced so a
+    // healthy link isn't churned.
+    let lastReconnect = 0;
+    const reconnect = () => {
+      lastReconnect = Date.now();
+      try {
+        provider.disconnect();
+        provider.connect();
+      } catch {
+        /* torn down */
+      }
+    };
+    // Auto-trigger from browser events: debounced so a healthy link isn't
+    // churned, and skippable via a test/debug pin (see tests/offline-resync.sh).
+    const forceReconnect = () => {
+      if ((window as Window & { __fugueNoAutoResync?: boolean }).__fugueNoAutoResync) return;
+      if (Date.now() - lastReconnect < 3000) return;
+      reconnect();
+    };
+    resync = reconnect; // explicit resync: ignores the debounce + pin
+    const onVisible = () => {
+      if (!document.hidden) forceReconnect();
+    };
+    window.addEventListener("online", forceReconnect);
+    window.addEventListener("pageshow", forceReconnect);
+    window.addEventListener("focus", forceReconnect);
+    document.addEventListener("visibilitychange", onVisible);
+    cleanups.push(() => {
+      window.removeEventListener("online", forceReconnect);
+      window.removeEventListener("pageshow", forceReconnect);
+      window.removeEventListener("focus", forceReconnect);
+      document.removeEventListener("visibilitychange", onVisible);
+    });
   }
 
-  return {
+  const session: SyncSession = {
     mode,
     doc,
     awareness,
     state,
+    rtc,
+    resync,
     subscribe(cb) {
       subs.add(cb);
       return () => subs.delete(cb);
@@ -191,6 +238,10 @@ export function createSync(
       doc.destroy();
     },
   };
+  // Debug / e2e hook: lets a console or test reach the live session (e.g. to
+  // simulate a peer dropping and verify resync). Harmless read-only reference.
+  (window as Window & { __fugueSync?: SyncSession }).__fugueSync = session;
+  return session;
 }
 
 function selfHostSignaling(): string {
