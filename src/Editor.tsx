@@ -4,19 +4,21 @@ import Collaboration from "@tiptap/extension-collaboration";
 import CollaborationCaret from "@tiptap/extension-collaboration-caret";
 import Placeholder from "@tiptap/extension-placeholder";
 import type { User } from "./lib/identity";
+import { useSingleBrowserCaret } from "./lib/single-caret";
 
 // The editor is decoupled from the CRDT behind `provider` (a Yjs provider).
 // It never sees the network: TipTap mutates provider.doc (a Y.Doc), Yjs syncs
 // it, and remote changes flow back through Collaboration — no manual diffing,
-// no cursor-jump glue. (Swapping the Yjs provider for a cr-sqlite/crsql_doc
-// provider later changes only this prop, not the editor.)
+// no cursor-jump glue.
 export function Editor({
   provider,
   user,
+  docId,
 }: {
   // y-partyserver's YProvider — has `.doc` (Y.Doc) and `.awareness`.
   provider: { doc: unknown; awareness: unknown };
   user: User;
+  docId: string;
 }) {
   const editor = useEditor(
     {
@@ -45,6 +47,14 @@ export function Editor({
       },
     },
     [provider],
+  );
+
+  // One caret per browser: the focused tab owns it; others suppress theirs.
+  useSingleBrowserCaret(
+    editor,
+    (provider as { awareness?: unknown }).awareness as never,
+    docId,
+    user,
   );
 
   return <EditorContent editor={editor} spellCheck={false} />;

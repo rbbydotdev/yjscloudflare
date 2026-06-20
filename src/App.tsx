@@ -135,7 +135,7 @@ export default function App() {
 
       <main className="mx-auto w-full max-w-3xl flex-1 px-5 py-10">
         <div className="rounded-2xl bg-white px-8 py-10 shadow-sm ring-1 ring-stone-200 sm:px-12 sm:py-14">
-          <Editor provider={provider} user={user} />
+          <Editor provider={provider} user={user} docId={docId} />
         </div>
         <p className="mt-4 text-center text-xs text-stone-400">
           Edits sync through an always-on Cloudflare peer — open this link in another tab
