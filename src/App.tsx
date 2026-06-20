@@ -1,5 +1,6 @@
-import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { Editor } from "./Editor";
+import { LiveCursors } from "./lib/live-cursors";
 import { getUser, initials, type User } from "./lib/identity";
 import { getDocId, shareUrl } from "./lib/doc";
 import {
@@ -100,6 +101,7 @@ function Workspace({ config }: { config: SyncConfig }) {
   const docId = useMemo(() => getDocId(), []);
   const mode = useMemo(() => pickMode(config), [config]);
   const session = useSync(mode, docId, user, config);
+  const cardRef = useRef<HTMLDivElement>(null);
   const { status, usingFallback } = useSyncState(session);
   const peers = usePeers(session.awareness);
   const [copied, setCopied] = useState(false);
@@ -182,8 +184,12 @@ function Workspace({ config }: { config: SyncConfig }) {
       </header>
 
       <main className="mx-auto w-full max-w-3xl flex-1 px-5 py-10">
-        <div className="rounded-2xl bg-white px-8 py-10 shadow-sm ring-1 ring-stone-200 sm:px-12 sm:py-14">
+        <div
+          ref={cardRef}
+          className="relative rounded-2xl bg-white px-8 py-10 shadow-sm ring-1 ring-stone-200 sm:px-12 sm:py-14"
+        >
           <Editor provider={session} user={user} docId={docId} />
+          <LiveCursors awareness={session.awareness} containerRef={cardRef} />
         </div>
         <p className="mt-4 text-center text-xs text-stone-400">
           Syncing via <span className="font-medium text-stone-500">{modeMeta.label}</span>
