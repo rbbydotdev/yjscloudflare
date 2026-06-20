@@ -1,0 +1,28 @@
+src/sync/createSync.ts
+  s_2d8ffe32acf273::t_5d6aa91aa322c9 2,9-11,15-36,41-42,46-56,58-90,92-97,99-110,112-126,130,135-136,138-139,142-156,158-171,174-193,204
+wrangler.jsonc
+  s_2d8ffe32acf273::t_8eb0af718f9bb9 22-31
+worker/index.ts
+  s_2d8ffe32acf273::t_61e3d69147eb1f 89-92,98-112,114-122,126-129
+  s_2d8ffe32acf273::t_97acf1344d7131 93-97
+  s_2d8ffe32acf273::t_04aa2bc2794279 113
+src/App.tsx
+  s_2d8ffe32acf273::t_010c8c43a31d47 1,7-8,10,22-23,28-30,78-98,101-103,119-121,129,146-160,189-191
+  s_2d8ffe32acf273::t_0077517efc240e 123-125
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.9",
+  "base_commit_sha": "db238d0a96b008456ae2f38a1447164c913bd06c",
+  "prompts": {},
+  "sessions": {
+    "s_2d8ffe32acf273": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "13ae9342-f298-4ed1-bdcb-a5a3d2c293c3",
+        "model": "claude-opus-4-8"
+      },
+      "human_author": "robby <robby.polana+github@gmail.com>"
+    }
+  }
+}
