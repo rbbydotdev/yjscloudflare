@@ -6,11 +6,12 @@ import type { User } from "./identity";
 // published (throttled to one frame) as a `pointer` field on our awareness
 // state; remote pointers are read back and drawn as floating cursors.
 //
-// Animation follows the Liveblocks "how to animate multiplayer cursors" piece:
-// network updates arrive sparse + jittery (throttled, + latency), so rendering
-// only on update looks robotic. We decouple render from network with a SPRING —
-// each frame the cursor accelerates toward the latest target and carries
-// momentum, giving organic, responsive motion (their recommended approach).
+// Animation, in the spirit of the Liveblocks "how to animate multiplayer
+// cursors" piece: network updates arrive sparse + jittery (throttled, + latency)
+// so rendering only on update looks robotic. We decouple render from network by
+// interpolating every frame toward the latest target. A momentum SPRING reads as
+// "jelly" (it overshoots and oscillates), so we use a per-frame exponential ease
+// instead — critically damped, it glides into place and can't overshoot.
 // Transforms are written imperatively in the rAF loop, off React's render path,
 // so movement never triggers a re-render.
 
@@ -24,15 +25,12 @@ interface Cursor extends Identity {
   ty: number; // target (latest from network)
   x: number;
   y: number; // rendered (interpolated)
-  vx: number;
-  vy: number; // velocity
   el: HTMLDivElement | null;
 }
 
-// Spring tuning: stiffness = pull toward target, damping = momentum retained.
-// A touch of overshoot reads as "alive" without jitter.
-const STIFFNESS = 0.16;
-const DAMPING = 0.76;
+// Each frame, close this fraction of the remaining distance to the target.
+// Higher = snappier, lower = floatier. No velocity term → no overshoot/bounce.
+const FOLLOW = 0.3;
 
 export function LiveCursors({
   awareness,
@@ -100,8 +98,6 @@ export function LiveCursors({
               ty: p.y,
               x: p.x,
               y: p.y,
-              vx: 0,
-              vy: 0,
               el: null,
             });
             rosterChanged = true;
@@ -138,17 +134,11 @@ export function LiveCursors({
     let raf = 0;
     const tick = () => {
       cursors.current.forEach((c) => {
-        c.vx = (c.vx + (c.tx - c.x) * STIFFNESS) * DAMPING;
-        c.vy = (c.vy + (c.ty - c.y) * STIFFNESS) * DAMPING;
-        // settle: snap when essentially arrived, to kill sub-pixel jitter
-        if (Math.abs(c.tx - c.x) < 0.1 && Math.abs(c.vx) < 0.1) {
-          c.x = c.tx;
-          c.vx = 0;
-        } else c.x += c.vx;
-        if (Math.abs(c.ty - c.y) < 0.1 && Math.abs(c.vy) < 0.1) {
-          c.y = c.ty;
-          c.vy = 0;
-        } else c.y += c.vy;
+        const dx = c.tx - c.x;
+        const dy = c.ty - c.y;
+        // snap when essentially arrived (kills sub-pixel jitter), else ease in
+        c.x = Math.abs(dx) < 0.1 ? c.tx : c.x + dx * FOLLOW;
+        c.y = Math.abs(dy) < 0.1 ? c.ty : c.y + dy * FOLLOW;
         if (c.el) c.el.style.transform = `translate(${c.x}px, ${c.y}px)`;
       });
       raf = requestAnimationFrame(tick);
