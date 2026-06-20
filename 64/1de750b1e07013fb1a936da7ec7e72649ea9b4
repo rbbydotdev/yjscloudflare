@@ -1,0 +1,25 @@
+src/Editor.tsx
+  s_2d8ffe32acf273::t_426fde5230d711 52-59
+  s_2d8ffe32acf273::t_b1bb8148baece2 7,12,16,21
+src/App.tsx
+  s_2d8ffe32acf273::t_08c470aed5b35f 138
+src/lib/single-caret.ts
+  s_2d8ffe32acf273::t_c732a4a3b3d7c5 1-73,77-87
+  s_2d8ffe32acf273::t_02db6d4c3be680 74-76
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.9",
+  "base_commit_sha": "641de750b1e07013fb1a936da7ec7e72649ea9b4",
+  "prompts": {},
+  "sessions": {
+    "s_2d8ffe32acf273": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "13ae9342-f298-4ed1-bdcb-a5a3d2c293c3",
+        "model": "claude-opus-4-8"
+      },
+      "human_author": "robby <robby.polana+github@gmail.com>"
+    }
+  }
+}
