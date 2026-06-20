@@ -1,0 +1,24 @@
+src/lib/live-cursors.tsx
+  s_2d8ffe32acf273::t_5fe8c887b60020 2-3,18-20,25,30-31,41,47-76,79-81,84-89,117,129-134,159-161,174,199-201
+  s_2d8ffe32acf273::t_9c0b5c9f9c68b4 1,4-17,21-24,26-29,32-40,42-46,77-78,82-83,90-116,118-128,135-158,162-173,175-198
+src/App.tsx
+  s_2d8ffe32acf273::t_c8671f6dfb163b 1,3
+  s_2d8ffe32acf273::t_ffd39c8665d9a4 104
+  s_2d8ffe32acf273::t_d082f17810759d 187-190,192
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.9",
+  "base_commit_sha": "521f5d837abaaa46a260d2035422cc683499525f",
+  "prompts": {},
+  "sessions": {
+    "s_2d8ffe32acf273": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "13ae9342-f298-4ed1-bdcb-a5a3d2c293c3",
+        "model": "claude-opus-4-8"
+      },
+      "human_author": "robby <robby.polana+github@gmail.com>"
+    }
+  }
+}
