@@ -214,6 +214,36 @@ export function createSync(
       window.removeEventListener("focus", forceReconnect);
       document.removeEventListener("visibilitychange", onVisible);
     });
+
+    // Heartbeat watchdog for the silent case: a link can die without firing any
+    // browser event (a network blip while the tab stays foregrounded, no
+    // navigator.onLine toggle). Browser events can't catch that — but the
+    // connection's own ICE state can. Poll it; a conn that's failed/closed, or
+    // stuck 'disconnected' across ticks (transient drops self-heal, so we grant
+    // a grace period), is dead → force the same reconnect. No extra traffic.
+    const HEARTBEAT_MS = 10000;
+    const badTicks = new Map<string, number>();
+    const heartbeat = setInterval(() => {
+      let dead = false;
+      provider.room?.webrtcConns?.forEach((conn, id) => {
+        const pc = (conn.peer as { _pc?: RTCPeerConnection } | undefined)?._pc;
+        const ice = pc?.iceConnectionState;
+        if (ice === "failed" || ice === "closed") {
+          dead = true;
+          badTicks.delete(id);
+        } else if (ice === "disconnected") {
+          const n = (badTicks.get(id) ?? 0) + 1;
+          badTicks.set(id, n);
+          if (n >= 2) dead = true; // ~20s of disconnected without recovery
+        } else {
+          badTicks.delete(id);
+        }
+      });
+      // Independent liveness path: reconnect() directly (not the event-gated
+      // forceReconnect), so a dead link self-heals even with no browser event.
+      if (dead) reconnect();
+    }, HEARTBEAT_MS);
+    cleanups.push(() => clearInterval(heartbeat));
   }
 
   const session: SyncSession = {
