@@ -1,0 +1,20 @@
+src/lib/live-cursors.tsx
+  s_2d8ffe32acf273::t_2b8a28e6a13eee 9-14,31-33
+  s_2d8ffe32acf273::t_17670963184c67 137-141
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.9",
+  "base_commit_sha": "30ee73fbaf3bc0b50747ace69131bed6afc4425c",
+  "prompts": {},
+  "sessions": {
+    "s_2d8ffe32acf273": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "13ae9342-f298-4ed1-bdcb-a5a3d2c293c3",
+        "model": "claude-opus-4-8"
+      },
+      "human_author": "robby <robby.polana+github@gmail.com>"
+    }
+  }
+}
