@@ -1,0 +1,28 @@
+vite.config.ts
+  s_2d8ffe32acf273::t_ce0cd46656b877 4,9-12,14-18
+src/sync/createSync.ts
+  s_2d8ffe32acf273::t_292d07f64be4ec 1-119
+src/App.tsx
+  s_2d8ffe32acf273::t_d0c9e776ea2122 5-12,20-25,27-28,30-33,37-38,54,58-64,83-86,100,102-103,106-107,123-136,164-165
+  s_2d8ffe32acf273::t_68faa2a866de7e 161
+worker/index.ts
+  s_2d8ffe32acf273::t_36fbd6239a6fd6 2-3,5-10,12,14,18,21,35-88,91-97
+wrangler.jsonc
+  s_2d8ffe32acf273::t_f5ed68da2f318c 13-16,18-21
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.9",
+  "base_commit_sha": "15536e629dc9e7dfd7d51e7f3d646ca7cbb0c33c",
+  "prompts": {},
+  "sessions": {
+    "s_2d8ffe32acf273": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "13ae9342-f298-4ed1-bdcb-a5a3d2c293c3",
+        "model": "claude-opus-4-8"
+      },
+      "human_author": "robby <robby.polana+github@gmail.com>"
+    }
+  }
+}
