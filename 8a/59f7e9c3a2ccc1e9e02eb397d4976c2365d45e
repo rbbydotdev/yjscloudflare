@@ -1,0 +1,19 @@
+wrangler.jsonc
+  s_2d8ffe32acf273::t_018b99f949e291 26-28,30-31
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.9",
+  "base_commit_sha": "8a59f7e9c3a2ccc1e9e02eb397d4976c2365d45e",
+  "prompts": {},
+  "sessions": {
+    "s_2d8ffe32acf273": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "13ae9342-f298-4ed1-bdcb-a5a3d2c293c3",
+        "model": "claude-opus-4-8"
+      },
+      "human_author": "robby <robby.polana+github@gmail.com>"
+    }
+  }
+}
