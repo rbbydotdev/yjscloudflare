@@ -1,0 +1,65 @@
+@import "tailwindcss";
+@plugin "@tailwindcss/typography";
+
+:root {
+  color-scheme: light;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* ── editor surface ───────────────────────────────────────────────────── */
+.ProseMirror {
+  outline: none;
+}
+.ProseMirror :first-child {
+  margin-top: 0;
+}
+
+/* placeholder (empty doc) */
+.ProseMirror p.is-editor-empty:first-child::before {
+  content: attr(data-placeholder);
+  color: var(--color-stone-400);
+  float: left;
+  height: 0;
+  pointer-events: none;
+}
+
+/* ── remote cursors (CollaborationCaret — TipTap v3 uses plural classes) ── */
+.collaboration-carets__caret {
+  border-left: 1px solid currentColor;
+  border-right: 1px solid currentColor;
+  margin-left: -1px;
+  margin-right: -1px;
+  pointer-events: none;
+  position: relative;
+  word-break: normal;
+}
+.collaboration-carets__label {
+  border-radius: 3px 3px 3px 0;
+  color: #fff;
+  display: inline-block;
+  font-size: 0.7rem;
+  font-weight: 600;
+  left: -1px;
+  line-height: 1;
+  padding: 0.15rem 0.35rem;
+  position: absolute;
+  top: -1.5em;
+  user-select: none;
+  white-space: nowrap;
+}
+/* soften remote selection highlight if present */
+.ProseMirror .collaboration-carets__selection {
+  mix-blend-mode: multiply;
+  opacity: 0.25;
+}
