@@ -23,9 +23,12 @@
   // (or override via `wrangler secret` / the dashboard) to retune the backend
   // without a front-end rebuild. ICE_SERVERS (JSON) / PUBLIC_SIGNALING are
   // optional — omit to use built-in STUN + public-signaling defaults.
+  // P2P + Google STUN is the default; the Cloudflare DO relay is fallback-only
+  // (engages when a direct peer link can't form). Listed P2P-first so the
+  // dropdown leads with it too.
   "vars": {
-    "DEFAULT_SYNC": "cloudflare",
-    "ALLOWED_MODES": "cloudflare,p2p-selfhost,p2p-public",
+    "DEFAULT_SYNC": "p2p-selfhost",
+    "ALLOWED_MODES": "p2p-selfhost,p2p-public,cloudflare",
     "AUTO_FALLBACK": "true",
     "FALLBACK_TIMEOUT_MS": "8000"
   },
